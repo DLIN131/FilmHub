@@ -86,7 +86,6 @@
 
 ### v1.0.2（2026-12-12）— 建置流程更新
 - 內容和 v1.0.1 相同，只更新 GitHub Actions：`upload-artifact` v4→v7、`download-artifact` v4→v8、`action-gh-release` v2→v3（都改跑 Node 24，消掉 Node 20 淘汰警告）；桌面建置的 Node 20→22（和本機一樣）。
-- 注意：v1.0.1 的 versionCode 是 1，被當成開發版不會自動檢查更新，要手動裝一次 v1.0.2。
 
 ### v1.0.1（2026-12-12）— 初版
 - 從 AniPlay 複製架構，改成電影／連續劇／電視劇系列：手機、電視、Windows 三個版本。
