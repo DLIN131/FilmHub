@@ -1,0 +1,19 @@
+{
+  "name": "filmhub-desktop",
+  "productName": "FilmHub",
+  "version": "1.0.0",
+  "description": "FilmHub 桌面版",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "node pack.js"
+  },
+  "dependencies": {
+    "hls.js": "1.6.13"
+  },
+  "devDependencies": {
+    "@electron/packager": "18.4.4",
+    "electron": "33.4.11"
+  }
+}
