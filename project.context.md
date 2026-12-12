@@ -77,11 +77,16 @@
 5. 複製 AniPlay 時用 tar 排除 `dist`／`build` 會**連 node_modules 裡的也一起排除**（electron.exe、hls.min.js、bluebird…不見）→ node_modules 直接從 AniPlay 整個 robocopy /MIR 過來（依賴版本完全一樣）。
 6. `android.util.Base64` 在 JVM 單元測試不能用 → `Api.kt` 改用 okio 的 `decodeBase64()`（minSdk 23 也不能用 `java.util.Base64`）。
 7. 選項清單的「全部」值都是空字串，同一列 `ChipRow` 用 value 當 LazyRow key，不能再自己加一個 `"" to "全部年份"`（重複 key 會閃退）→ 用 `allLabel()` 改字。
-8. 測試要**靜音、不顯示視窗**：Electron 用 `show:false`、擋掉 `show/focus`、`setAudioMuted(true)`、`capturePage(…, { stayHidden: true })`；Android 不開模擬器，用 JVM 連線測試＋編譯檢查。
+8. GitHub Actions 的 action 版本要跑 Node 24（`runs.using: node24`），不然會有 Node 20 淘汰警告；升 artifact 的大版本前看 release notes（下載用 name＋`merge-multiple`，v5 起的路徑改變不影響）。
+9. 測試要**靜音、不顯示視窗**：Electron 用 `show:false`、擋掉 `show/focus`、`setAudioMuted(true)`、`capturePage(…, { stayHidden: true })`；Android 不開模擬器，用 JVM 連線測試＋編譯檢查。
 
 ---
 
 ## 4. 改動紀錄
+
+### v1.0.2（2026-12-12）— 建置流程更新
+- 內容和 v1.0.1 相同，只更新 GitHub Actions：`upload-artifact` v4→v7、`download-artifact` v4→v8、`action-gh-release` v2→v3（都改跑 Node 24，消掉 Node 20 淘汰警告）；桌面建置的 Node 20→22（和本機一樣）。
+- 注意：v1.0.1 的 versionCode 是 1，被當成開發版不會自動檢查更新，要手動裝一次 v1.0.2。
 
 ### v1.0.1（2026-12-12）— 初版
 - 從 AniPlay 複製架構，改成電影／連續劇／電視劇系列：手機、電視、Windows 三個版本。

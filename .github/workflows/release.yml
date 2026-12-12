@@ -48,7 +48,7 @@ jobs:
           cp phone/build/outputs/apk/release/phone-release.apk ../out/FilmHub.apk
           cp tv/build/outputs/apk/release/tv-release.apk ../out/FilmHubTV.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android
           path: out/
@@ -63,7 +63,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Build Windows app
         shell: pwsh
@@ -78,7 +78,7 @@ jobs:
           New-Item -ItemType Directory -Force ../out | Out-Null
           Compress-Archive -Path dist/FilmHub-win32-x64/* -DestinationPath ../out/FilmHub-Windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop
           path: out/
@@ -87,13 +87,13 @@ jobs:
     needs: [android, desktop]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: FilmHub v1.0.${{ github.run_number }}
