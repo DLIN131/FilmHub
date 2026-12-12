@@ -43,7 +43,7 @@
 - `test/site.test.js`：直接連網站的解析測試（`node test/site.test.js`）。
 
 ### 建置、發布
-- GitHub：預定 `DLIN131/FilmHub`（**尚未建立**，Updater、CI 已經指向它）。`release.yml`：push 到 `main` → android + desktop → release `v1.0.<run_number>`，附三個檔案；`**.md` 不發版。
+- GitHub：`DLIN131/FilmHub`（public，2026-12-12 建立，Secrets 已設好）。固定下載網址：`https://github.com/DLIN131/FilmHub/releases/latest/download/<檔名>`。`release.yml`：push 到 `main` → android + desktop → release `v1.0.<run_number>`，附三個檔案；`**.md` 不發版。
 - 簽章：`android/keystore/filmhub.jks` + `keystore.properties`（gitignore，alias `filmhub`）。CI 要設 Secrets：`KEYSTORE_BASE64`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`。弄丟 keystore 就無法覆蓋安裝。
 - commit message＝Release 說明＝App 內「更新紀錄」→ 繁體中文、給使用者看的寫法。
 - 本機輸出：`release/`（FilmHub.apk、FilmHubTV.apk、FilmHub-Windows.zip）、`desktop/dist/FilmHub-win32-x64`。
