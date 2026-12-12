@@ -81,7 +81,7 @@
 8. GitHub Actions 的 action 版本要跑 Node 24（`runs.using: node24`），不然會有 Node 20 淘汰警告；升 artifact 的大版本前看 release notes（下載用 name＋`merge-multiple`，v5 起的路徑改變不影響）。
 9. 列表／作品頁快取有上限（列表 120、作品頁 60，滿了丟最舊的），瀏覽久了不會一直佔記憶體。
 10. `devserver.js` 只聽 `127.0.0.1`：`/proxy` 會轉抓任何網址，不能讓區網其他人用。
-11. `.github/workflows/site-check.yml` 每天台灣時間 09:00 直接連網站跑兩邊的解析測試，網站改版時 GitHub 會寄信；repo 60 天沒 commit 排程會被停用，要到 Actions 頁面重新啟用。
+11. **不能在 GitHub Actions 上連資料來源網站**：網站對 GitHub 機房的 IP 回 403；而且 public repo 的 Actions log 任何人都看得到，測試輸出會印出網址＝洩漏網站名稱。v1.0.3 加的 `site-check.yml` 第一次跑就踩到，已刪掉那次 run、`gh workflow disable` 停用；檔案下次改程式時一起刪掉。解析測試只在本機跑（`node desktop/test/site.test.js`、`gradlew :core:testDebugUnitTest`），**任何會印出網址的東西都不要放進 CI**。
 12. 測試要**靜音、不顯示視窗**：Electron 用 `show:false`、擋掉 `show/focus`、`setAudioMuted(true)`、`capturePage(…, { stayHidden: true })`；Android 不開模擬器，用 JVM 連線測試＋編譯檢查。
 
 ---
@@ -92,7 +92,8 @@
 - 新增：開播時同時測所有片源，清單上標速度（綠）／連不上（紅）；第一個片源壞掉時幾秒內就換到能播的，換片源時先換最快的。
 - 修正：Android 播放中每 10 秒存進度（以前只有暫停、離開、換集時才存）。
 - 修正：桌面版的 DoH 伺服器被擋時退回系統 DNS（以前整個程式都打不開）。
-- 修正：列表、作品頁快取設上限；devserver 只聽本機；新增每日網站解析檢查（site-check.yml）。
+- 修正：列表、作品頁快取設上限；devserver 只聽本機。
+- 每日網站解析檢查（site-check.yml）：網站擋 GitHub 機房 IP（403），而且公開 log 會露出網址 → 已刪掉那次 run 並停用（見坑 #11）。
 - 驗證：Android 編譯＋連線測試（含 `Api.probe`）全過；桌面隱藏靜音測試——第一～四個片源已失效的電影 6.6 秒就自動播第五個、清單標記正確；原本的電影／連續劇播放、續播正常；模擬 DoH 被擋時 2.5 秒後改用系統 DNS，首頁 203 張卡片正常。
 
 ### v1.0.2（2026-12-12）— 建置流程更新
