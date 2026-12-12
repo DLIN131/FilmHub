@@ -164,12 +164,18 @@ object Api {
     private val listCache = ConcurrentHashMap<String, Cached<Page>>()
     private val detailCache = ConcurrentHashMap<String, Cached<AnimeDetail>>()
 
+    /** 放進快取；太多就丟掉最舊的，瀏覽久了不會一直佔記憶體 */
+    private fun <T> ConcurrentHashMap<String, Cached<T>>.putCapped(key: String, value: Cached<T>, max: Int) {
+        put(key, value)
+        if (size > max) entries.sortedBy { it.value.at }.take(size - max).forEach { remove(it.key, it.value) }
+    }
+
     /** 列表（3 分鐘快取）；page 從 1 開始 */
     suspend fun list(q: Query, page: Int = 1): Page {
         val url = listUrl(q, page)
         listCache[url]?.let { if (System.currentTimeMillis() - it.at < 3 * 60_000) return it.data }
         val p = withContext(Dispatchers.Default) { parseList(html(url)) }
-        listCache[url] = Cached(System.currentTimeMillis(), p)
+        listCache.putCapped(url, Cached(System.currentTimeMillis(), p), 120)
         return p
     }
 
@@ -178,8 +184,29 @@ object Api {
         detailCache[id]?.let { if (System.currentTimeMillis() - it.at < 10 * 60_000) return it.data }
         val d = withContext(Dispatchers.Default) { parseDetail(html("$BASE$id/"), id) }
         if (d.anime.name.isEmpty()) throw ApiException("作品頁格式無法辨識")
-        detailCache[id] = Cached(System.currentTimeMillis(), d)
+        detailCache.putCapped(id, Cached(System.currentTimeMillis(), d), 60)
         return d
+    }
+
+    private val probeClient by lazy { client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build() }
+
+    /**
+     * 片源預先檢查：抓播放清單開頭，回傳花了幾毫秒；連不上或不是播放清單回傳 -1；不是 m3u8（mp4 之類）回傳 null 不測。
+     * 播放清單抓得到不代表影片片段一定抓得到，所以播放器還是保留出錯／卡住自動換的機制。
+     */
+    suspend fun probe(url: String): Long? {
+        if (!url.contains(".m3u8", ignoreCase = true)) return null
+        return withContext(Dispatchers.IO) {
+            val t0 = System.nanoTime()
+            runCatching {
+                probeClient.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { r ->
+                    val src = r.body?.source()
+                    if (!r.isSuccessful || src == null) return@use -1L
+                    src.request(16)
+                    if (src.buffer.snapshot().utf8().trimStart().startsWith("#EXTM3U")) (System.nanoTime() - t0) / 1_000_000 else -1L
+                }
+            }.getOrDefault(-1L)
+        }
     }
 
     /** 搜尋（網站一次回傳全部，不分頁）；繁體、簡體、英文片名都可以 */

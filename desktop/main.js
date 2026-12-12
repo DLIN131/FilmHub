@@ -61,9 +61,10 @@ if (!app.requestSingleInstanceLock()) {
   })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
-  netPolicy.useSecureDns()
+  // 先決定 DNS 再開視窗，第一個請求就走 DoH（通常 0.1 秒內；連不上最多等 2.5 秒）
+  await netPolicy.useSecureDns()
   netPolicy.allowCors()
   netPolicy.removeOldCache()
   dataStore.setup()

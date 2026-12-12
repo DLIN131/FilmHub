@@ -20,6 +20,9 @@ async function getHtml(url) {
   return res.text()
 }
 
+// 快取存太多就丟掉最舊的（Map 依加入順序）
+function capCache(m, max) { while (m.size > max) m.delete(m.keys().next().value) }
+
 // 列表快取 3 分鐘：返回上一頁、首頁重開時不用重抓
 const listCache = new Map()
 async function list(q, page = 1) {
@@ -27,7 +30,9 @@ async function list(q, page = 1) {
   const c = listCache.get(url)
   if (c && Date.now() - c.at < 3 * 60 * 1000) return c.data
   const data = Site.parseList(await getHtml(url))
+  listCache.delete(url)
   listCache.set(url, { at: Date.now(), data })
+  capCache(listCache, 120)
   return data
 }
 
@@ -37,7 +42,9 @@ async function detail(id) {
   if (c && Date.now() - c.at < 10 * 60 * 1000) return c.data
   const data = Site.parseDetail(await getHtml(Site.pageUrl(id)), id)
   if (!data.item.name) throw new Error('作品頁格式無法辨識')
+  detailCache.delete(id)
   detailCache.set(id, { at: Date.now(), data })
+  capCache(detailCache, 60)
   return data
 }
 
@@ -819,6 +826,51 @@ function sameEpisode(src, name, idx) {
   return idx < src.episodes.length ? idx : -1
 }
 
+// ---------- 片源預先檢查：開播時同時測每個片源的播放清單，壞的先跳過、換片源時先換快的 ----------
+// 播放清單抓得到不代表影片片段一定抓得到，所以還是保留出錯／卡住自動換的機制
+const probeCache = new Map() // `${id}|${集數名稱}` → { at, done, res: Map(片源 → 毫秒；-1＝連不上), listeners }
+async function probeUrl(url) {
+  if (!/\.m3u8(\?|$)/i.test(url)) return null // mp4 之類不測
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 6000)
+  const t0 = performance.now()
+  try {
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' })
+    if (!r.ok) return -1
+    return (await r.text()).trimStart().startsWith('#EXTM3U') ? Math.round(performance.now() - t0) : -1
+  } catch {
+    return -1
+  } finally {
+    clearTimeout(timer)
+  }
+}
+/** 測這一集所有片源（5 分鐘內不重測）；listener(片源, 毫秒) 每測完一個呼叫一次，已經有的結果會先補給它 */
+function probeSources(id, d, epName, ep, listener) {
+  const key = `${id}|${epName}`
+  let p = probeCache.get(key)
+  if (!p || Date.now() - p.at > 5 * 60 * 1000) {
+    p = { at: Date.now(), done: false, res: new Map(), listeners: new Set() }
+    probeCache.delete(key)
+    probeCache.set(key, p)
+    capCache(probeCache, 40)
+    const jobs = d.sources.map((s, k) => [k, s.episodes[sameEpisode(s, epName, ep)]]).filter(([, e]) => e)
+    let next = 0
+    const worker = async () => {
+      while (next < jobs.length) {
+        const [k, e] = jobs[next++]
+        const v = await probeUrl(e.url)
+        if (v == null) continue
+        p.res.set(k, v)
+        p.listeners.forEach((fn) => fn(k, v))
+      }
+    }
+    Promise.all(Array.from({ length: 8 }, worker)).then(() => { p.done = true; p.listeners.clear() })
+  }
+  p.res.forEach((v, k) => listener(k, v))
+  if (!p.done) p.listeners.add(listener)
+  return p.res
+}
+
 // 自動換線路：同一集從哪條線路開始試、試過哪些（全部失敗就停，不要無限輪迴）
 let autoSwitch = null
 
@@ -914,16 +966,22 @@ async function pagePlay(id, source, ep, startAt) {
     const t = keepTime && video.currentTime > 5 ? Math.floor(video.currentTime) : 0
     goReplace(`#/play/${id}/${k}/${i}${t ? `?t=${t}` : ''}`)
   }
-  /** 自動換到下一個還沒試過、有這一集的片源；都試過了就回傳 false */
+  let probe = new Map() // 片源預先檢查的結果（下面開始播放後才開始測）
+  /** 自動換到還沒試過、有這一集的片源：預先檢查過的先換快的，確定連不上的跳過；都沒有了就回傳 false */
   const tryNextSource = () => {
+    const cands = []
     for (let n = 1; n < d.sources.length; n++) {
       const k = (source + n) % d.sources.length
-      if (autoSwitch.tried.has(k) || sameEpisode(d.sources[k], e.name, ep) < 0) continue
-      showToast(`這個片源無法播放，自動換到「${d.sources[k].name}」`, 2500)
-      setTimeout(() => { if (route.token === token) goSource(k) }, 900)
-      return true
+      if (autoSwitch.tried.has(k) || sameEpisode(d.sources[k], e.name, ep) < 0 || probe.get(k) < 0) continue
+      cands.push(k)
     }
-    return false
+    // 測過的照速度排在前面，還沒測完的照原本順序排後面（sort 是穩定排序）
+    cands.sort((a, b) => (probe.get(a) ?? 1e9) - (probe.get(b) ?? 1e9))
+    const k = cands[0]
+    if (k == null) return false
+    showToast(`這個片源無法播放，自動換到「${d.sources[k].name}」`, 2500)
+    setTimeout(() => { if (route.token === token) goSource(k) }, 900)
+    return true
   }
   $('.back').onclick = () => goBack(`#/detail/${id}`)
   $('.back-in').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); goBack(`#/detail/${id}`) }
@@ -938,7 +996,7 @@ async function pagePlay(id, source, ep, startAt) {
   // 片源清單（影片上的面板；電影的右邊欄也是片源）
   const fillSources = (box) => d.sources.forEach((s, k) => {
     const has = sameEpisode(s, e.name, ep) >= 0
-    const b = h(`<button title="${esc(s.name)}">${esc(s.name)}</button>`)
+    const b = h(`<button title="${esc(s.name)}" data-k="${k}">${esc(s.name)}</button>`)
     if (k === source) b.classList.add('on')
     b.disabled = !has
     b.onclick = () => goSource(k)
@@ -960,8 +1018,10 @@ async function pagePlay(id, source, ep, startAt) {
   let hls = null
   let started = false
   const start = startAt || store.pos(id, e.name)
+  let failed = false
   const fail = (why) => {
-    if (route.token !== token) return
+    if (route.token !== token || failed) return
+    failed = true
     if (!tryNextSource()) showToast(`${why}，請換其他片源`, 4000)
   }
   if (!/\.m3u8(\?|$)/i.test(e.url)) {
@@ -996,6 +1056,20 @@ async function pagePlay(id, source, ep, startAt) {
   // 開始播放 25 秒內都沒有畫面：多半是片源卡住，換下一個
   const stallTimer = setTimeout(() => { if (!started && route.token === token) { if (hls) { hls.destroy(); hls = null } fail('片源載入太久') } }, 25000)
   video.addEventListener('playing', () => { started = true; autoSwitch.tried = new Set([source]); clearTimeout(stallTimer) }, { once: true })
+
+  // 片源預先檢查：清單上標速度／連不上；正在播的這個確定連不上、又還沒開始播，就不用等 25 秒，直接換
+  probe = probeSources(id, d, e.name, ep, (k, v) => {
+    if (route.token !== token) return
+    el.querySelectorAll(`[data-k="${k}"]`).forEach((b) => {
+      b.querySelector('.probe')?.remove()
+      b.appendChild(h(v < 0 ? '<small class="probe bad">連不上</small>' : `<small class="probe ok">${(v / 1000).toFixed(1)}s</small>`))
+    })
+    if (k === source && v < 0 && !started) {
+      clearTimeout(stallTimer)
+      if (hls) { hls.destroy(); hls = null }
+      fail('片源連不上')
+    }
+  })
 
   const savedSpeed = Number(kv.getItem('speed')) || 1
   video.volume = Math.min(1, Math.max(0, Number(kv.getItem('volume') ?? 1)))

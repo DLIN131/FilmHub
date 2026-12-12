@@ -1,0 +1,42 @@
+name: Site check
+
+# 每天直接連資料來源網站跑一次解析測試：網站改版時這裡會先失敗，
+# GitHub 會寄信通知，不用等到有人用了才發現壞掉。（不發版）
+# 注意：public repo 連續 60 天沒有 commit，GitHub 會自動停用排程，要到 Actions 頁面重新啟用。
+on:
+  schedule:
+    - cron: "0 1 * * *" # 每天台灣時間 09:00
+  workflow_dispatch:
+
+jobs:
+  desktop-parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Parse live pages (desktop/src/site.js)
+        run: node desktop/test/site.test.js
+
+  android-parser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Parse live pages (core/net/Api.kt)
+        run: |
+          chmod +x gradlew
+          ./gradlew :core:testDebugUnitTest --no-daemon

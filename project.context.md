@@ -71,18 +71,29 @@
 ## 3. 重要技術細節與坑
 
 1. **打包一定用 `node pack.js`**：命令列的 `^` 會被 cmd.exe 吃掉，連 `node_modules/hls.js/dist` 都被排除，影片播不了。
-2. **片源主機被 ISP 的 DNS 擋**：很多影片片段主機在台灣 ISP 的 DNS 會解析成阻擋頁的 IP（182.173.0.181），症狀是 m3u8 抓得到、片段卡住不動。解法是 DNS-over-HTTPS：Electron 用 `app.configureHostResolver({ secureDnsMode: 'secure', … })`；Android 用 `okhttp-dnsoverhttps`（Cloudflare → Google → 系統 DNS），ExoPlayer 共用同一個 OkHttpClient。瀏覽器預覽（devserver）沒有 DoH，部分片源會卡，屬正常。
+2. **片源主機被 ISP 的 DNS 擋**：很多影片片段主機在台灣 ISP 的 DNS 會解析成阻擋頁的 IP（182.173.0.181），症狀是 m3u8 抓得到、片段卡住不動。解法是 DNS-over-HTTPS：Electron 用 `app.configureHostResolver({ secureDnsMode: 'secure', … })`，但 secure 模式在 DoH 伺服器被擋時整個程式都查不到網址 → 啟動時先試連（`net-policy.js` 的 `useSecureDns()`，最多約 3 秒），只用連得上的，全部連不上就 `secureDnsMode: 'off'` 退回系統 DNS（測試：harness `FH_DOH=blocked`）；Android 用 `okhttp-dnsoverhttps`（Cloudflare → Google → 系統 DNS），ExoPlayer 共用同一個 OkHttpClient。瀏覽器預覽（devserver）沒有 DoH，部分片源會卡，屬正常。
 3. **自動換片源**：開播前出錯、或 25 秒還沒開始播（`STALL_MS`／桌面 `stallTimer`）就換下一個還沒試過、而且有同一集的片源（比集數名稱，找不到用同位置）。用 `tried` 集合避免輪迴；全部試過就停下來提示手動換。播到一半斷線先原地重試一次。Android 在背景時暫停計時（`onPause` 取消、`onResume` 重新計時）。
-4. **進度用集數名稱當 key**：各片源集數不一定對齊，換片源時用名稱找同一集、接著原本的時間。
+   - **片源預先檢查**（v1.0.3）：開播時同時抓這一集所有片源的 m3u8 開頭（8 個並行、6 秒逾時，桌面 `probeSources()`、Android `startProbe()` + `Api.probe()`），清單上標速度／連不上。正在播的確定連不上、又還沒開始播就馬上換；換片源時先換測過最快的、跳過確定連不上的。同一集 5 分鐘內不重測（桌面 `probeCache`）。實測約 11% 片源已失效，第一個片源失效時從 25 秒以上縮到幾秒。播放清單抓得到不代表片段抓得到，所以 25 秒卡住保護還在。
+4. **進度用集數名稱當 key**：各片源集數不一定對齊，換片源時用名稱找同一集、接著原本的時間。Android 播放中每 10 秒存一次（ticker），桌面每 5 秒，閃退或關機也不會整段不見。
 5. 複製 AniPlay 時用 tar 排除 `dist`／`build` 會**連 node_modules 裡的也一起排除**（electron.exe、hls.min.js、bluebird…不見）→ node_modules 直接從 AniPlay 整個 robocopy /MIR 過來（依賴版本完全一樣）。
 6. `android.util.Base64` 在 JVM 單元測試不能用 → `Api.kt` 改用 okio 的 `decodeBase64()`（minSdk 23 也不能用 `java.util.Base64`）。
 7. 選項清單的「全部」值都是空字串，同一列 `ChipRow` 用 value 當 LazyRow key，不能再自己加一個 `"" to "全部年份"`（重複 key 會閃退）→ 用 `allLabel()` 改字。
 8. GitHub Actions 的 action 版本要跑 Node 24（`runs.using: node24`），不然會有 Node 20 淘汰警告；升 artifact 的大版本前看 release notes（下載用 name＋`merge-multiple`，v5 起的路徑改變不影響）。
-9. 測試要**靜音、不顯示視窗**：Electron 用 `show:false`、擋掉 `show/focus`、`setAudioMuted(true)`、`capturePage(…, { stayHidden: true })`；Android 不開模擬器，用 JVM 連線測試＋編譯檢查。
+9. 列表／作品頁快取有上限（列表 120、作品頁 60，滿了丟最舊的），瀏覽久了不會一直佔記憶體。
+10. `devserver.js` 只聽 `127.0.0.1`：`/proxy` 會轉抓任何網址，不能讓區網其他人用。
+11. `.github/workflows/site-check.yml` 每天台灣時間 09:00 直接連網站跑兩邊的解析測試，網站改版時 GitHub 會寄信；repo 60 天沒 commit 排程會被停用，要到 Actions 頁面重新啟用。
+12. 測試要**靜音、不顯示視窗**：Electron 用 `show:false`、擋掉 `show/focus`、`setAudioMuted(true)`、`capturePage(…, { stayHidden: true })`；Android 不開模擬器，用 JVM 連線測試＋編譯檢查。
 
 ---
 
 ## 4. 改動紀錄
+
+### v1.0.3（2026-12-12）— 片源預先檢查、穩定性修正
+- 新增：開播時同時測所有片源，清單上標速度（綠）／連不上（紅）；第一個片源壞掉時幾秒內就換到能播的，換片源時先換最快的。
+- 修正：Android 播放中每 10 秒存進度（以前只有暫停、離開、換集時才存）。
+- 修正：桌面版的 DoH 伺服器被擋時退回系統 DNS（以前整個程式都打不開）。
+- 修正：列表、作品頁快取設上限；devserver 只聽本機；新增每日網站解析檢查（site-check.yml）。
+- 驗證：Android 編譯＋連線測試（含 `Api.probe`）全過；桌面隱藏靜音測試——第一～四個片源已失效的電影 6.6 秒就自動播第五個、清單標記正確；原本的電影／連續劇播放、續播正常；模擬 DoH 被擋時 2.5 秒後改用系統 DNS，首頁 203 張卡片正常。
 
 ### v1.0.2（2026-12-12）— 建置流程更新
 - 內容和 v1.0.1 相同，只更新 GitHub Actions：`upload-artifact` v4→v7、`download-artifact` v4→v8、`action-gh-release` v2→v3（都改跑 Node 24，消掉 Node 20 淘汰警告）；桌面建置的 Node 20→22（和本機一樣）。

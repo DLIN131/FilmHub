@@ -49,6 +49,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * 全螢幕播放器，手機和電視共用。影片是 HLS（m3u8）。
@@ -107,6 +109,10 @@ class PlayerActivity : ComponentActivity() {
     private var stallJob: Job? = null
     /** 這一集自動換片源時試過哪些（全部失敗就停，不要無限輪迴） */
     private val tried = HashSet<Int>()
+    /** 片源預先檢查：片源 → 播放清單花了幾毫秒（-1＝連不上）；只對 [probeFor] 這一集有效 */
+    private val probe = HashMap<Int, Long>()
+    private var probeFor = ""
+    private var probeJob: Job? = null
 
     private lateinit var controls: View
     private lateinit var sourceBtn: TextView
@@ -314,20 +320,55 @@ class PlayerActivity : ComponentActivity() {
         showHint(if (auto) "自動換到「${sources[k].name}」" else "已換到「${sources[k].name}」", long = auto)
     }
 
-    /** 目前片源播不了：換下一個還沒試過、有這一集的；都試過了就提示手動換 */
+    /**
+     * 目前片源播不了：換還沒試過、有這一集的片源——預先檢查過的先換快的，確定連不上的跳過；
+     * 都沒有了就提示手動換
+     */
     private fun sourceFailed(why: String) {
         stallJob?.cancel()
         tried += source
         val name = epName(episode)
-        for (n in 1 until sources.size) {
-            val k = (source + n) % sources.size
-            if (k in tried || sameEpisode(k, name, episode) < 0) continue
+        val known = if (probeFor == name) probe else emptyMap()
+        val next = (1 until sources.size).map { (source + it) % sources.size }
+            .filter { it !in tried && sameEpisode(it, name, episode) >= 0 && (known[it] ?: 0L) >= 0 }
+            .sortedBy { known[it] ?: Long.MAX_VALUE } // 測過的照速度在前，還沒測完的照原本順序在後
+            .firstOrNull()
+        if (next != null) {
             showHint("$why，換下一個片源…", long = true)
-            switchSource(k, auto = true)
+            switchSource(next, auto = true)
             return
         }
         showHint("$why，請換其他片源試試", long = true)
         showOverlay()
+    }
+
+    /** 同時測這一集所有片源的播放清單（同一集換片源不重測）；正在播的確定連不上、又還沒開始播，就不用等，直接換 */
+    private fun startProbe() {
+        val name = epName(episode)
+        if (probeFor == name) return
+        probeFor = name
+        probe.clear()
+        probeJob?.cancel()
+        val ep = episode
+        probeJob = lifecycleScope.launch {
+            val gate = Semaphore(8)
+            sources.indices.forEach { k ->
+                val i = sameEpisode(k, name, ep)
+                if (i < 0) return@forEach
+                launch {
+                    val v = gate.withPermit { Api.probe(sources[k].episodes[i].url) } ?: return@launch
+                    if (probeFor != name) return@launch
+                    probe[k] = v
+                    if (k == source && v < 0 && !started && epName(episode) == name) sourceFailed("片源連不上")
+                }
+            }
+        }
+    }
+
+    private fun probeLabel(k: Int): String = when (val v = if (probeFor == epName(episode)) probe[k] else null) {
+        null -> ""
+        in Long.MIN_VALUE..-1L -> "　✗ 連不上"
+        else -> "　%.1f 秒".format(v / 1000f)
     }
 
     private fun button(text: String, onClick: () -> Unit) = TextView(this).apply {
@@ -476,6 +517,7 @@ class PlayerActivity : ComponentActivity() {
         speedBtn.text = "${speed}x"
         Store.addHistory(HistoryItem(anime, source, ep, name))
         armStall()
+        startProbe()
         showOverlay()
     }
 
@@ -525,8 +567,11 @@ class PlayerActivity : ComponentActivity() {
 
     private fun startTicker() {
         lifecycleScope.launch {
+            var n = 0
             while (isActive) {
                 updateOverlay()
+                // 每 10 秒存一次進度：App 閃退、被系統關掉、電視直接關機也不會整段進度不見
+                if (++n % 20 == 0 && started && player.isPlaying) saveProgress()
                 delay(500)
             }
         }
@@ -639,7 +684,7 @@ class PlayerActivity : ComponentActivity() {
                 k == source -> "（播放中）"
                 sameEpisode(k, name, episode) < 0 -> "（沒有這一集）"
                 else -> ""
-            }
+            } + probeLabel(k)
         }.toTypedArray()
         dialog()
             .setTitle("片源（看不了或很卡就換一個）")

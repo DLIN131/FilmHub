@@ -22,4 +22,5 @@ http.createServer((req, res) => {
     if (err) return res.writeHead(404).end()
     res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' }).end(data)
   })
-}).listen(5588)
+// 只聽本機：/proxy 會幫忙轉抓任何網址，不能讓區網其他人用
+}).listen(5588, '127.0.0.1')

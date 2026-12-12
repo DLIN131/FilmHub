@@ -61,5 +61,11 @@ class ApiLiveTest {
             log("m3u8 HTTP ${it.code} ${body.take(30).replace("\n", " ")}")
             assertTrue(it.isSuccessful && body.startsWith("#EXTM3U"))
         }
+
+        // 片源預先檢查：每個片源都有結果（毫秒或 -1），而且至少一個連得上
+        val probed = m.sources.take(8).map { s -> Api.probe(s.episodes.first().url) }
+        log("probe $probed")
+        assertTrue(probed.all { it != null } && probed.any { (it ?: -1) >= 0 })
+        assertTrue(Api.probe("https://example.com/not-a-playlist.m3u8") == -1L)
     }
 }

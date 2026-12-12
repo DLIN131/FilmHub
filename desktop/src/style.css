@@ -467,3 +467,9 @@ h2 .h2-note { font-size: 12px; font-weight: 400; color: var(--gray); }
 .card .status.kind-movies { background: rgba(245, 165, 36, 0.92); color: #1a1205; }
 .card .status.kind-drama { background: rgba(80, 160, 255, 0.92); color: #06121f; }
 .card .status.kind-tvshows { background: rgba(60, 207, 116, 0.92); color: #04170b; }
+
+/* 片源預先檢查的結果 */
+.episodes button .probe { margin-left: 6px; font-size: 11px; font-weight: 600; }
+.episodes button .probe.ok { color: #7bd88f; }
+.episodes button .probe.bad { color: #ff7a7a; }
+.episodes button.on .probe { color: inherit; opacity: 0.85; }
