@@ -25,7 +25,7 @@
   - `net/Store.kt`：本機資料（SharedPreferences + Compose state list）：收藏、待看清單、觀看紀錄（上限 300）、播放進度、搜尋紀錄。作品 id 是字串（`movies/xxx`、`drama/123`、`tvshows/xxx`）。進度 key＝`pos|<id>|<集數名稱>`（用名稱不用索引，換片源也接得上）。
   - `player/PlayerActivity.kt`：全螢幕播放器（Media3 ExoPlayer），觸控與遙控器共用。只帶 `id/片源索引/集索引` 進來，自己再抓一次作品頁（有 10 分鐘快取）拿全部片源。自動換片源見坑 #3。
   - `ui/ViewModels.kt`：`HOME_SECTIONS`、`RANK_KINDS`、`RANK_ORDERS`、Home（4 個並行、各列各自顯示）／Feed（分頁）／Search（一次全部）／Detail／Changelog。
-  - `util/Updater.kt`：App 內更新（GitHub `DLIN131/FilmHub`）；`App.kt` 內有 `Prefs`（`speed` 倍速、略過的版本…）。
+  - `util/Updater.kt`：App 內更新（GitHub `DLIN131/FilmHub`）；是不是開發版看 `FLAG_DEBUGGABLE`（不是版本號），release 版從 v1.0.1 起就會自動檢查更新；`App.kt` 內有 `Prefs`（`speed` 倍速、略過的版本…）。
   - `src/test/.../ApiLiveTest.kt`：**直接連網站**的解析測試（JVM，不用模擬器）：`gradlew :core:testDebugUnitTest`。CI 的 check 只編譯不跑（避免網站暫時連不上就失敗）。
 - 手機 `phone`：底部分頁 首頁／分類／排行榜／搜尋／我的（收藏・待看・紀錄、多選管理、更新紀錄、檢查更新）。
 - 電視 `tv`：左側選單 首頁／分類／排行榜／搜尋／收藏／待看清單／觀看紀錄／更新紀錄。
